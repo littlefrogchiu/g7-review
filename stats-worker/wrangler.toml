@@ -6,4 +6,4 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "g7-review-stats"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "e228795a-507b-401f-826a-6ef8538b9fef"
