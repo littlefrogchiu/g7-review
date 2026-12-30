@@ -5,7 +5,10 @@ const W = { run: 0, days: 7, prev: {} };
 const wGet = path => fetch(STATS_URL + path, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const wUnit = u => u === 'ALL' ? '共通練習' : u ? (u[0] === 'R' ? 'Review ' : 'Unit ') + u.slice(1) : '';
 const W_MODE = { host: '連線對戰', local: '同機・面對面', stage: '同機・並排' };
-function wAgo(ms) { const m = Math.floor(ms / 60000); return m < 1 ? '剛剛開始' : m + ' 分鐘前開始'; }
+function wAgo(ms) { const m = Math.floor(ms / 60000); return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.floor(m / 60) + ' 小時前' : Math.floor(m / 1440) + ' 天前'; }
+const wName = (n, k) => `<span class="wn ${k}">${esc(n)}</span>`;
+const wScore = (s, o, bump) => `<b class="ws ${s > o ? 'lead' : ''} ${bump ? 'bump' : ''}">${s}</b>`;
+const wLine = (r, p) => `<div class="wvs">${wName(r.a, 'a')}${wScore(r.sa, r.sb, p && p[0] !== r.sa)}<span class="muted">:</span>${wScore(r.sb, r.sa, p && p[1] !== r.sb)}${wName(r.b, 'b')}</div>`;
 
 function watchView() {
   const run = ++W.run;   // 離開或重進頁面時，舊的輪詢自動停止
@@ -14,12 +17,14 @@ function watchView() {
   app.innerHTML = `<div class="crumb"><a href="#/">← 回首頁</a></div>
   <div class="sec" style="margin-top:14px"><h2>目前正在對戰</h2><small id="wst">載入中…</small></div>
   <div id="wlive"></div>
+  <div class="sec"><h2>最近對戰</h2><small>最近結束的五組</small></div>
+  <div id="wrecent"><p class="muted">載入中…</p></div>
   <div class="sec"><h2>使用統計</h2><small>匿名統計，時間為台灣時間</small></div>
   <div class="seg2" style="justify-content:flex-start">${[[1, '今天'], [7, '最近 7 天'], [30, '最近 30 天']].map(([d, n]) => `<button data-d="${d}" aria-pressed="${d === W.days}" class="${d === W.days ? 'on' : ''}">${n}</button>`).join('')}</div>
   <div id="wstat"><p class="muted">載入中…</p></div>`;
   const loop = (fn, ms) => { const tick = async () => { if (!here()) return; if (!document.hidden) await fn(); if (here()) setTimeout(tick, ms); }; tick(); };
   const live = async () => {
-    try { const d = await wGet('/live'); if (!here()) return; drawLive(d); $('#wst').textContent = '每 5 秒自動更新'; }
+    try { const d = await wGet('/live'); if (!here()) return; drawLive(d); drawRecent(d); $('#wst').textContent = '每 5 秒自動更新'; }
     catch (e) { if (here()) $('#wst').textContent = '暫時連不上，稍後自動重試'; }
   };
   const stat = async () => {
@@ -40,18 +45,21 @@ function drawLive(d) {
   d.rows.forEach(r => (by[r.g] = by[r.g] || []).push(r));
   d.live.forEach(x => { cnt[x.g] = x.c; });
   const row = r => {
-    const key = r.g + r.t0 + r.a + r.b, p = W.prev[key], end = r.st === 'end';
+    const key = r.g + r.t0 + r.a + r.b, p = W.prev[key];
     seen[key] = [r.sa, r.sb];
-    const nm = (n, k) => `<span class="wn ${k}">${esc(n)}</span>`;
-    const sc = (s, o, j) => `<b class="ws ${s > o ? 'lead' : ''} ${p && p[j] !== s ? 'bump' : ''}">${s}</b>`;
-    return `<li class="${end ? 'end' : ''}"><div class="wvs">${nm(r.a, 'a')}${sc(r.sa, r.sb, 0)}<span class="muted">:</span>${sc(r.sb, r.sa, 1)}${nm(r.b, 'b')}</div>
-      <div class="wmeta"><span>${esc(wUnit(r.u))}</span><span>${W_MODE[r.m] || ''}</span><span>${end ? '剛結束' : `第 ${Math.min(r.i + 1, r.n)} / ${r.n} 題`}</span><span>${wAgo(d.now - r.t0)}</span></div></li>`;
+    return `<li>${wLine(r, p)}<div class="wmeta"><span>${esc(wUnit(r.u))}</span><span>${W_MODE[r.m] || ''}</span><span>第 ${Math.min(r.i + 1, r.n)} / ${r.n} 題</span><span>${wAgo(d.now - r.t0)}開始</span></div></li>`;
   };
   const on = W_GAMES.filter(g => by[g]), off = W_GAMES.filter(g => !by[g]);
-  $('#wlive').innerHTML = (on.length ? `<div class="wgrid">${on.map(g => `<section class="card wcard"><h3>${GAMES[g].ic} ${esc(GAMES[g].name)}<small>${cnt[g] ? `<i class="dot"></i>${cnt[g]} 組進行中` : '剛結束'}</small></h3><ol>${by[g].map(row).join('')}</ol></section>`).join('')}</div>`
+  $('#wlive').innerHTML = (on.length ? `<div class="wgrid">${on.map(g => `<section class="card wcard"><h3>${GAMES[g].ic} ${esc(GAMES[g].name)}<small><i class="dot"></i>${cnt[g] || by[g].length} 組進行中</small></h3><ol>${by[g].map(row).join('')}</ol></section>`).join('')}</div>`
     : '<div class="card center"><p style="font-size:18px;margin:0">目前沒有人在對戰</p><p class="muted" style="margin:4px 0 0">有人開始 1 vs 1，比數就會出現在這裡。</p></div>')
     + (on.length && off.length ? `<p class="muted" style="font-size:13px;margin:4px 0 0">目前沒有對戰：${off.map(g => esc(GAMES[g].name)).join('、')}</p>` : '');
   W.prev = seen;
+}
+
+function drawRecent(d) {
+  const rs = d.recent || [];
+  $('#wrecent').innerHTML = rs.length ? `<section class="card wcard wrec"><ol>${rs.map(r => `<li>${wLine(r)}<div class="wmeta"><span>${GAMES[r.g] ? GAMES[r.g].ic + ' ' + esc(GAMES[r.g].name) : ''}</span><span>${esc(wUnit(r.u))}</span><span>${W_MODE[r.m] || ''}</span><span>${r.i < r.n ? `提前結束（${r.i} / ${r.n} 題）` : `共 ${r.n} 題`}</span><span>${wAgo(d.now - r.upd)}</span></div></li>`).join('')}</ol></section>`
+    : '<p class="muted">還沒有對戰成績。</p>';
 }
 
 function drawStats(d) {

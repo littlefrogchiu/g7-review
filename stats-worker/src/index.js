@@ -1,7 +1,7 @@
 // 國一英語段考複習 — 觀戰與匿名使用統計（Cloudflare Worker + D1）
 // POST /e      記錄一筆事件（造訪或完成一場練習），不收姓名、不存 IP
 // POST /m      更新一場對戰的比數；暱稱只留第一個字
-// GET  /live   進行中（與剛結束）的對戰，各遊戲最新五組
+// GET  /live   進行中的對戰（各遊戲最新五組）與最近結束的五組成績
 // GET  /stats  使用統計（只有加總數字）
 
 const ORIGINS = ['https://littlefrogchiu.github.io', 'http://localhost:8776', 'http://127.0.0.1:8776'];
@@ -11,7 +11,7 @@ const GAMES = [...BATTLE, 'passage', 'book'];
 const MODES = ['solo', 'host', 'guest', 'local', 'stage'];
 const DEFAULT_NAMES = ['藍方', '橘方', '左方', '右方', '玩家', '對手'];
 const STALE = 90e3;       // 這麼久沒更新就當作已離開（每題最多約 40 秒）
-const KEEP_END = 120e3;   // 結束後再顯示兩分鐘，讓觀眾看到最後比數
+const KEEP_DONE = 50;     // 只保留最近這麼多組已結束的成績
 const STATS_TTL = 30e3;
 
 const cors = origin => ({
@@ -83,20 +83,22 @@ export default {
           ON CONFLICT(id) DO UPDATE SET st=excluded.st, upd=excluded.upd, sa=excluded.sa, sb=excluded.sb, i=excluded.i
           WHERE mt.st='live' AND excluded.i >= mt.i`)
           .bind(d.id, st, now, pick(d.u, UNITS), g, pick(d.m, MODES), mask(d.a), mask(d.b), int(d.sa, 99999), int(d.sb, 99999), int(d.i, n), n);
-        await env.DB.batch(st === 'end' ? [up, env.DB.prepare('DELETE FROM mt WHERE upd < ?').bind(now - 3600e3)] : [up]);
+        await env.DB.batch(st === 'end' ? [up,
+          env.DB.prepare(`DELETE FROM mt WHERE st='live' AND upd < ?`).bind(now - 3600e3),
+          env.DB.prepare(`DELETE FROM mt WHERE st='end' AND id NOT IN (SELECT id FROM mt WHERE st='end' ORDER BY upd DESC LIMIT ?)`).bind(KEEP_DONE)] : [up]);
         return done(origin);
       }
     }
 
     if (req.method === 'GET' && url.pathname === '/live') {
-      const live = `((st='live' AND upd > ?1) OR (st='end' AND upd > ?2))`;
-      const [rows, cnt] = await env.DB.batch([
-        env.DB.prepare(`SELECT st, t0, u, g, m, a, b, sa, sb, i, n FROM (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY g ORDER BY t0 DESC) rn FROM mt WHERE upd > ?2 AND ${live}
-          ) WHERE rn <= 5 ORDER BY t0 DESC`).bind(now - STALE, now - KEEP_END),
-        env.DB.prepare(`SELECT g, COUNT(*) c FROM mt WHERE st='live' AND upd > ? GROUP BY g`).bind(now - STALE)
+      const [rows, cnt, recent] = await env.DB.batch([
+        env.DB.prepare(`SELECT t0, u, g, m, a, b, sa, sb, i, n FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY g ORDER BY t0 DESC) rn FROM mt WHERE st='live' AND upd > ?
+          ) WHERE rn <= 5 ORDER BY t0 DESC`).bind(now - STALE),
+        env.DB.prepare(`SELECT g, COUNT(*) c FROM mt WHERE st='live' AND upd > ? GROUP BY g`).bind(now - STALE),
+        env.DB.prepare(`SELECT upd, u, g, m, a, b, sa, sb, i, n FROM mt WHERE st='end' AND i > 0 ORDER BY upd DESC LIMIT 5`)
       ]);
-      return json({ now, rows: rows.results, live: cnt.results }, origin);
+      return json({ now, rows: rows.results, live: cnt.results, recent: recent.results }, origin);
     }
     if (req.method === 'GET' && url.pathname === '/stats') {
       return json(await stats(env, pick(Number(url.searchParams.get('days')), [1, 7, 30]) || 7), origin);

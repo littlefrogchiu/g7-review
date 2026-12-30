@@ -310,7 +310,8 @@ footer{color:var(--faint);font-size:12px;text-align:center;padding:30px 0 40px}
 .wcard h3 small{margin-left:auto;font-weight:400;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
 .wcard ol{list-style:none;margin:0;padding:0}
 .wcard li{padding:9px 0;border-top:1px solid var(--line)}
-.wcard li.end{opacity:.6}
+.wrec{margin:0}
+.wrec li:first-child{border-top:none}
 .wvs{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);align-items:center;gap:8px}
 .wn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
 .wn.a{color:var(--blue)} .wn.b{color:var(--orange);text-align:right}
