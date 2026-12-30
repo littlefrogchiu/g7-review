@@ -5,6 +5,28 @@ const qT = q => q.sec || KT[q.kind];
 const PAUSE = { vocab: 1700, form: 2000, grammar: 3000, news: 4200, fix: 5200, order: 4200 }; // 對戰揭曉停留
 const BATTLE_N = { vocab: 12, pron: 10, plural: 12, ing: 12, live: 12, grammar: 10, fix: 8, news: 8, order: 8 };
 const PREFIX = 'g7review-';
+
+/* ---------- 匿名使用統計與觀戰回報（Cloudflare Worker，見 stats-worker/；本機測試時送到本機的 worker） ---------- */
+const STATS_URL = /github\.io$/.test(location.hostname) ? 'https://g7-review-stats.littlefrog-chiu.workers.dev' : 'http://localhost:8787';
+function report(path, data) {
+  try { fetch(STATS_URL + path, { method: 'POST', body: JSON.stringify(data), keepalive: true }).catch(() => {}); } catch (e) {}
+}
+function track(ev) {
+  let did = store.get('did', null);
+  if (!did) { did = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); store.set('did', did); }
+  report('/e', { ...ev, did });
+}
+const maskName = s => ['藍方', '橘方', '左方', '右方', '玩家', '對手'].includes(s) ? s : ([...String(s)][0] || '') + '○○';   // 暱稱只送出第一個字
+// 只由房主或同機對戰回報，加入者不重複送
+function reportMatch(st) {
+  if (!G || !G.mid) return;
+  const id = G.mid;
+  if (st !== 'live') G.mid = null;
+  if (st === 'drop') return report('/m', { id, st });
+  report('/m', { id, st, u: G.uid, g: G.g, m: G.mode === 'local' ? (G.layout === 'stage' ? 'stage' : 'local') : 'host',
+    a: maskName(G.names.h), b: maskName(G.names.g), sa: G.scores.h, sb: G.scores.g, i: G.log.length, n: G.qs.length });
+}
+window.addEventListener('pagehide', () => reportMatch('drop'));
 const GAME_OF_KIND = { vocab: 'vocab', grammar: 'grammar', fix: 'fix', news: 'news', order: 'order' };
 const gameOf = q => q.g || GAME_OF_KIND[q.kind];
 
@@ -242,7 +264,7 @@ function soloHud() {
 }
 function soloNext() {
   if (G.i >= G.qs.length) return soloResult();
-  const q = G.qs[G.i], T = qT(q);
+  const me = G, q = G.qs[G.i], T = qT(q);
   app.innerHTML = `${soloHud()}<div class="qcard"><div class="qhead"><span>第 ${G.i + 1} / ${G.qs.length} 題${G.g === 'book' ? `　<span class="chip">${GAMES[gameOf(q)].name}</span>` : ''}</span><span>⏱ <span class="tleft">${T}</span> 秒</span></div>
     <div class="timer"><i></i></div><div id="pnl"></div><div id="nxr"></div></div>`;
   $('#quit').onclick = () => { stopTimer(); soloResult(); };
@@ -265,7 +287,7 @@ function soloNext() {
     else if (!res.ok) note += '　已加入錯題本';
     ctl.reveal(res, note);
     $('#nxr').innerHTML = `<div class="nextrow"><button class="btn gold" id="nx">${G.i + 1 >= G.qs.length ? '看結果 →' : '下一題 →'}</button></div>`;
-    const go = () => { clearTimeout(auto); G.i++; soloNext(); };
+    const go = () => { clearTimeout(auto); if (G !== me || !$('#nxr')) return; G.i++; soloNext(); };
     const autoMs = res.ok && ['vocab', 'form', 'grammar'].includes(q.kind) ? (q.kind === 'grammar' ? 1600 : 1000) : 0;
     const auto = autoMs ? setTimeout(go, autoMs) : null;
     $('#nx').onclick = go;
@@ -275,6 +297,7 @@ function soloNext() {
 function soloResult() {
   stopTimer();
   if (G.ended) return; G.ended = true;
+  if (G.done) track({ t: 'play', u: G.uid, g: G.g, m: 'solo', n: G.done, r: G.right });
   const acc = G.done ? Math.round(G.right / G.done * 100) : 0, st = stars(acc), win = acc >= 60 && G.done > 0;
   store.set('coins', coins() + G.score); topbar();
   let newBest = false;
@@ -377,20 +400,23 @@ function onGuestData(d) {
   else if (d.t === 'end') { G.scores = d.scores; G.log = d.log; battleResult(); }
 }
 function send(m) { if (conn && conn.open) conn.send(m); }
-function closeNet() { const c = conn, p = peer; conn = null; peer = null; try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {} const sp = $('.split'); if (sp) sp.remove(); document.body.classList.remove('splitmode'); }
+function closeNet() { reportMatch('drop'); if (G && G.mode !== 'solo') G.ended = true; const c = conn, p = peer; conn = null; peer = null; try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {} const sp = $('.split'); if (sp) sp.remove(); document.body.classList.remove('splitmode'); }
 function lostOpponent() {
-  if (!conn) return; conn = null; stopTimer();
+  if (!conn) return; conn = null; stopTimer(); reportMatch('drop');
   if (!G || G.mode === 'local' || G.ended) return;
+  G.ended = true;   // 停掉還在跑的倒數與換題
   app.innerHTML = `<div class="card frame center stack"><div class="vt" style="font-size:30px">對手已離線</div><a class="btn gold" href="#/">回首頁</a></div>`;
 }
 function countdown(then) {
-  let n = 3;
+  let n = 3; const me = G;
   const draw = () => { app.innerHTML = `<div class="card frame center" style="margin-top:12vh"><p class="muted">${esc(G.names.h)}　vs　${esc(G.names.g)}<br>${GAMES[G.g].ic} ${GAMES[G.g].name}</p><div class="vt" style="font-size:96px;line-height:1">${n}</div></div>`; };
   draw(); beep(true);
-  const id = setInterval(() => { n--; if (n <= 0) { clearInterval(id); then && then(); } else draw(); }, 800);
+  const id = setInterval(() => { if (G !== me || me.ended) return clearInterval(id); n--; if (n <= 0) { clearInterval(id); then && then(); } else draw(); }, 800);
 }
 function hostStart() {
   G.qs = battleQs(G.uid, G.g); G.scores = { h: 0, g: 0 }; G.log = []; G.i = -1; G.ended = false;
+  G.mid = Math.random().toString(36).slice(2, 12).padEnd(10, '0') + Date.now().toString(36);
+  reportMatch('live');
   send({ t: 'start', uid: G.uid, g: G.g, qs: G.qs, names: G.names });
   countdown(hostNext);
 }
@@ -415,6 +441,7 @@ function hostReveal() {
   const q = G.qs[G.i], T = qT(q), pts = {};
   ['h', 'g'].forEach(w => { const r = G.res[w]; pts[w] = r ? scoreOf(q, r, 1 - r.ms / (T * 1000)) : 0; G.scores[w] += pts[w]; });
   G.log.push({ i: G.i, ok: { h: !!(G.res.h && G.res.h.ok), g: !!(G.res.g && G.res.g.ok) }, pts });
+  reportMatch('live');
   send({ t: 'rv', i: G.i, res: G.res, scores: G.scores, log: G.log, pts });
   showReveal(pts);
   setTimeout(hostNext, PAUSE[q.kind] || 3000);
@@ -451,8 +478,10 @@ function showReveal(pts) {
   beep(!!(mine && mine.ok));
 }
 function battleResult() {
-  stopTimer(); G.ended = true; closeSplit();
+  stopTimer(); G.ended = true; closeSplit(); reportMatch('end');
   const s = G.scores, local = G.mode === 'local', me = local ? 'h' : G.me, op = local ? 'g' : G.op;
+  if (G.log.length) track({ t: 'play', u: G.uid, g: G.g, m: local ? (G.layout === 'stage' ? 'stage' : 'local') : G.mode,
+    n: G.log.length * (local ? 2 : 1), r: G.log.reduce((t, x) => t + x.ok[me] + (local ? x.ok[op] : 0), 0) });
   let title, win = s[me] > s[op];
   title = '對戰結束';
   const who = s.h === s.g ? '平手' : local ? (s.h > s.g ? '🔵 ' + esc(G.names.h) : '🟠 ' + esc(G.names.g)) + ' 獲勝' : win ? '你贏了' : esc(G.names[op]) + ' 獲勝';

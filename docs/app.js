@@ -146,7 +146,7 @@ function home() {
   app.innerHTML = `
   <section class="hero">
     <div class="kicker">國一英語・Book 1・段考複習</div>
-    <h1><span class="cls">國一</span> 英語段考複習</h1>
+    <div class="herot"><h1><span class="cls">國一</span> 英語段考複習</h1><a class="watchbtn" href="#/watch"><i></i>觀戰</a></div>
     <p>六個單元＋三個 Review，每單元四個等級由易到難；Review 有段考翻譯範圍的句子重組和課文排序。可以自己練，也可以和同學 1 vs 1。</p>
   </section>
   <div class="card frame">${rankCard()}</div>
@@ -240,6 +240,7 @@ function passage(u) {
     beep(true);
     const gain = Math.max(100, 600 - (checks - 1) * 100), acc = Math.max(0, Math.round(100 - (checks - 1) * 25));
     banner('全部排對了');
+    track({ t: 'play', u: u.id, g: 'passage', m: 'solo', n: N, r: N });
     store.set('coins', coins() + gain); topbar();
     const k = bestKey(u.id, 'passage'), b = store.get(k, null), st = stars(acc);
     if (!b || st > b.stars || (st === b.stars && gain > b.score)) store.set(k, { stars: st, score: gain, acc });
@@ -255,15 +256,17 @@ function route() {
   stopTimer();
   const h = location.hash.replace(/\?.*$/, '');
   let m;
-  if (G && G.mode === 'host' && !/^#\/play/.test(h)) closeNet();
+  if (G && (G.mode === 'host' || G.mode === 'local') && !/^#\/play/.test(h)) closeNet();
   if ((m = h.match(/^#\/u\/(\w+)/))) { closeNet(); unitView(m[1]); }
   else if ((m = h.match(/^#\/play\/(\w+)\/(\w+)/))) prep(m[1], m[2]);
   else if ((m = h.match(/^#\/solo\/(\w+)\/(\w+)/))) solo(m[1], m[2]);
   else if ((m = h.match(/^#\/join\/(\d{4})/))) joinScreen(m[1]);
   else if ((m = h.match(/^#\/book(?:\/(\w+))?/))) bookView(m[1]);
+  else if (/^#\/watch/.test(h)) { closeNet(); watchView(); }
   else { closeNet(); home(); }
   topbar(); updateBookBadge(); window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
+try { if (!sessionStorage.getItem('g7_v')) { sessionStorage.setItem('g7_v', '1'); track({ t: 'visit' }); } } catch (e) { track({ t: 'visit' }); }
 route();

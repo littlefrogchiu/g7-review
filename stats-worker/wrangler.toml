@@ -1,0 +1,9 @@
+name = "g7-review-stats"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "g7-review-stats"
+database_id = "00000000-0000-0000-0000-000000000000"
