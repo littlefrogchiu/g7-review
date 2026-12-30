@@ -1,7 +1,7 @@
 // 國一英語段考複習 — 觀戰與匿名使用統計（Cloudflare Worker + D1）
 // POST /e      記錄一筆事件（造訪或完成一場練習），不收姓名、不存 IP
 // POST /m      更新一場對戰的比數；暱稱只留第一個字
-// GET  /live   進行中的對戰（各遊戲最新五組）與最近結束的五組成績
+// GET  /live   進行中的對戰與最近結束的成績，各遊戲最新五組
 // GET  /stats  使用統計（只有加總數字）
 
 const ORIGINS = ['https://littlefrogchiu.github.io', 'http://localhost:8776', 'http://127.0.0.1:8776'];
@@ -11,7 +11,7 @@ const GAMES = [...BATTLE, 'passage', 'book'];
 const MODES = ['solo', 'host', 'guest', 'local', 'stage'];
 const DEFAULT_NAMES = ['藍方', '橘方', '左方', '右方', '玩家', '對手'];
 const STALE = 90e3;       // 這麼久沒更新就當作已離開（每題最多約 40 秒）
-const KEEP_DONE = 50;     // 只保留最近這麼多組已結束的成績
+const KEEP_DONE = 20;     // 每個遊戲只保留最近這麼多組已結束的成績
 const STATS_TTL = 30e3;
 
 const cors = origin => ({
@@ -85,7 +85,7 @@ export default {
           .bind(d.id, st, now, pick(d.u, UNITS), g, pick(d.m, MODES), mask(d.a), mask(d.b), int(d.sa, 99999), int(d.sb, 99999), int(d.i, n), n);
         await env.DB.batch(st === 'end' ? [up,
           env.DB.prepare(`DELETE FROM mt WHERE st='live' AND upd < ?`).bind(now - 3600e3),
-          env.DB.prepare(`DELETE FROM mt WHERE st='end' AND id NOT IN (SELECT id FROM mt WHERE st='end' ORDER BY upd DESC LIMIT ?)`).bind(KEEP_DONE)] : [up]);
+          env.DB.prepare(`DELETE FROM mt WHERE st='end' AND g = ?1 AND id NOT IN (SELECT id FROM mt WHERE st='end' AND g = ?1 ORDER BY upd DESC LIMIT ?2)`).bind(g, KEEP_DONE)] : [up]);
         return done(origin);
       }
     }
@@ -96,7 +96,9 @@ export default {
             SELECT *, ROW_NUMBER() OVER (PARTITION BY g ORDER BY t0 DESC) rn FROM mt WHERE st='live' AND upd > ?
           ) WHERE rn <= 5 ORDER BY t0 DESC`).bind(now - STALE),
         env.DB.prepare(`SELECT g, COUNT(*) c FROM mt WHERE st='live' AND upd > ? GROUP BY g`).bind(now - STALE),
-        env.DB.prepare(`SELECT upd, u, g, m, a, b, sa, sb, i, n FROM mt WHERE st='end' AND i > 0 ORDER BY upd DESC LIMIT 5`)
+        env.DB.prepare(`SELECT upd, u, g, m, a, b, sa, sb, i, n FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY g ORDER BY upd DESC) rn FROM mt WHERE st='end' AND i > 0
+          ) WHERE rn <= 5 ORDER BY upd DESC`)
       ]);
       return json({ now, rows: rows.results, live: cnt.results, recent: recent.results }, origin);
     }

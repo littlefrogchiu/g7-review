@@ -17,7 +17,7 @@ function watchView() {
   app.innerHTML = `<div class="crumb"><a href="#/">← 回首頁</a></div>
   <div class="sec" style="margin-top:14px"><h2>目前正在對戰</h2><small id="wst">載入中…</small></div>
   <div id="wlive"></div>
-  <div class="sec"><h2>最近對戰</h2><small>最近結束的五組</small></div>
+  <div class="sec"><h2>最近對戰</h2><small>各項目最近結束的五組</small></div>
   <div id="wrecent"><p class="muted">載入中…</p></div>
   <div class="sec"><h2>使用統計</h2><small>匿名統計，時間為台灣時間</small></div>
   <div class="seg2" style="justify-content:flex-start">${[[1, '今天'], [7, '最近 7 天'], [30, '最近 30 天']].map(([d, n]) => `<button data-d="${d}" aria-pressed="${d === W.days}" class="${d === W.days ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -57,8 +57,11 @@ function drawLive(d) {
 }
 
 function drawRecent(d) {
-  const rs = d.recent || [];
-  $('#wrecent').innerHTML = rs.length ? `<section class="card wcard wrec"><ol>${rs.map(r => `<li>${wLine(r)}<div class="wmeta"><span>${GAMES[r.g] ? GAMES[r.g].ic + ' ' + esc(GAMES[r.g].name) : ''}</span><span>${esc(wUnit(r.u))}</span><span>${W_MODE[r.m] || ''}</span><span>${r.i < r.n ? `提前結束（${r.i} / ${r.n} 題）` : `共 ${r.n} 題`}</span><span>${wAgo(d.now - r.upd)}</span></div></li>`).join('')}</ol></section>`
+  const by = {};
+  (d.recent || []).forEach(r => { const l = by[r.g] = by[r.g] || []; if (l.length < 5) l.push(r); });
+  const on = Object.keys(GAMES).filter(g => by[g]);
+  const row = r => `<li>${wLine(r)}<div class="wmeta"><span>${esc(wUnit(r.u))}</span><span>${W_MODE[r.m] || ''}</span><span>${r.i < r.n ? `提前結束（${r.i} / ${r.n} 題）` : `共 ${r.n} 題`}</span><span>${wAgo(d.now - r.upd)}</span></div></li>`;
+  $('#wrecent').innerHTML = on.length ? `<div class="wgrid">${on.map(g => `<section class="card wcard"><h3>${GAMES[g].ic} ${esc(GAMES[g].name)}</h3><ol>${by[g].map(row).join('')}</ol></section>`).join('')}</div>`
     : '<p class="muted">還沒有對戰成績。</p>';
 }
 

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS ev (
 );
 CREATE INDEX IF NOT EXISTS ev_day ON ev(day);
 
--- 對戰比數：進行中的，加上最近 50 組已結束的成績
+-- 對戰比數：進行中的，加上每個遊戲最近 20 組已結束的成績
 CREATE TABLE IF NOT EXISTS mt (
   id TEXT PRIMARY KEY,
   st TEXT NOT NULL,         -- live | end
